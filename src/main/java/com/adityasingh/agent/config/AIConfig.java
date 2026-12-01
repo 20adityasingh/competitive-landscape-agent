@@ -9,9 +9,9 @@ import org.springframework.context.annotation.Configuration;
 public class AIConfig {
 
     @Bean
-    public ChatClient chatClient(ChatClient.Builder chatClientBuilder) {
+    public ChatClient chatClient(ChatClient.Builder chatClientBuilder, ModelCallLimitAdvisor modelCallLimitAdvisor) {
         return chatClientBuilder
-                .defaultAdvisors(new SimpleLoggerAdvisor())
+                .defaultAdvisors(new SimpleLoggerAdvisor(), modelCallLimitAdvisor)
                 .build();
     }
 }

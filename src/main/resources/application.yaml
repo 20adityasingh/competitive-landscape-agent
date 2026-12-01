@@ -12,7 +12,15 @@ spring:
       chat:
         model: openai/gpt-4o-mini
         temperature: 0.2
-        max-tokens: 2000
+        # The model sends the whole report to reportWriter in one reply, so leave enough room
+        max-tokens: 4000
+
+logging:
+  file:
+    name: logs/agent.log
+  pattern:
+    # Short lines on screen. %nopex hides stack traces there; the log file keeps them
+    console: "%d{HH:mm:ss} %-5level %logger{0} - %msg%n%nopex"
 
 tavily:
   api-key: ${TAVILY_API_KEY:}

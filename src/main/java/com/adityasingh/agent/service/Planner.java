@@ -49,7 +49,10 @@ public class Planner {
                         .entity(Plan.class);
 
                 // The only way a plan leaves this method is by passing validation
-                return validate(plan);
+                Plan checkedPlan = validate(plan);
+                log.info("Plan accepted: valid={}, {} steps", checkedPlan.valid(),
+                        checkedPlan.steps() == null ? 0 : checkedPlan.steps().size());
+                return checkedPlan;
 
             } catch (PlanParsingException | JacksonException e) {
                 lastError = e;

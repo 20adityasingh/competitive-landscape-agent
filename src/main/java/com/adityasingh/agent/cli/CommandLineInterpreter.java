@@ -2,6 +2,9 @@ package com.adityasingh.agent.cli;
 
 import com.adityasingh.agent.dto.Plan;
 import com.adityasingh.agent.dto.PlanStep;
+import com.adityasingh.agent.dto.StepResult;
+import com.adityasingh.agent.limiter.RunLimit;
+import com.adityasingh.agent.service.AgentState;
 import com.adityasingh.agent.service.Executor;
 import com.adityasingh.agent.service.Planner;
 import lombok.AccessLevel;
@@ -11,6 +14,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 
+import java.util.Map;
 import java.util.Scanner;
 
 @Slf4j
@@ -23,6 +27,7 @@ public class CommandLineInterpreter implements CommandLineRunner {
 
     Planner planner;
     Executor executor;
+    RunLimit runLimit;
 
     @Override
     public void run(String... args) throws Exception {
@@ -73,6 +78,8 @@ public class CommandLineInterpreter implements CommandLineRunner {
     private void runGoal(String goal) {
         System.out.println();
         System.out.println("Creating a plan...");
+        runLimit.reset();
+        log.info("Goal received: {}", goal);
 
         Plan plan = planner.generatePlan(goal);
 
@@ -84,6 +91,42 @@ public class CommandLineInterpreter implements CommandLineRunner {
 
         printPlan(plan);
 
+
+        System.out.println("Executing the plan...");
+
+        AgentState state = executor.executePlan(goal, plan);
+
+        long succeeded = state.getResults().values().stream()
+                .filter(result -> Boolean.TRUE.equals(result.success()))
+                .count();
+        log.info("Goal finished: {} of {} steps succeeded", succeeded, plan.steps().size());
+
+        printResults(state);
+    }
+
+    private void printResults(AgentState state) {
+        System.out.println();
+        System.out.println("=".repeat(LINE_WIDTH));
+        System.out.println("RESULTS");
+        System.out.println("=".repeat(LINE_WIDTH));
+
+        for (Map.Entry<Integer, StepResult> entry : state.getResults().entrySet()) {
+            StepResult result = entry.getValue();
+            String status = Boolean.TRUE.equals(result.success()) ? "SUCCESS" : "FAILED";
+
+            System.out.println();
+            System.out.println("Step " + entry.getKey() + "  [" + status + "]");
+
+            if (result.findings() != null && !result.findings().isBlank()) {
+                printWrapped("  Findings: ", result.findings());
+            }
+            if (result.problem() != null && !result.problem().isBlank()) {
+                printWrapped("  Problem : ", result.problem());
+            }
+        }
+
+        System.out.println("=".repeat(LINE_WIDTH));
+        System.out.println();
     }
 
     private void printPlan(Plan plan) {

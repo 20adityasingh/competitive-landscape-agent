@@ -3,6 +3,8 @@ package com.adityasingh.agent.tools;
 import com.adityasingh.agent.dto.SearchResponse;
 import com.adityasingh.agent.dto.SearchResult;
 import com.adityasingh.agent.dto.ToolResult;
+import com.adityasingh.agent.limiter.RunLimit;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
@@ -16,6 +18,7 @@ import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.util.Map;
 
+@Slf4j
 @Component
 public class WebSearch {
 
@@ -26,11 +29,13 @@ public class WebSearch {
     private final String apiKey;
     private final String url;
     private final RestClient restClient;
+    private final RunLimit runLimit;
 
     public WebSearch(@Value("${tavily.api-key}") String apiKey,
-                     @Value("${tavily.url}") String url) {
+                     @Value("${tavily.url}") String url, RunLimit runLimit) {
         this.apiKey = apiKey;
         this.url = url;
+        this.runLimit = runLimit;
 
         // Without timeouts, a slow server could keep the agent waiting for a very long time
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
@@ -44,6 +49,10 @@ public class WebSearch {
         description = "Searches the web and returns up to 5 results, each with a title, URL and short snippet."
     )
     public ToolResult search(String query) {
+        return ToolLogger.run("webSearch", query, () -> doSearch(query));
+    }
+
+    private ToolResult doSearch(String query) {
         // 1. Check the input before spending a credit
         if(query == null || query.isBlank()) {
             return ToolResult.error("Search query cannot be empty.", "INVALID_INPUT");
@@ -54,6 +63,11 @@ public class WebSearch {
         if(apiKey.isBlank()) {
             return ToolResult.error("TAVILY_API_KEY is not set.", "MISSING_API_KEY");
         }
+
+        if(!runLimit.trySearch()) {
+            return ToolResult.error("Search limit reached. Do not call webSearch again in this step. Finish with the information you already have.", "LIMIT_REACHED");
+        }
+
 
         // 2. Call Tavily
         SearchResponse response;
@@ -73,6 +87,7 @@ public class WebSearch {
             return httpError(e.getStatusCode().value());
         } catch (RestClientException e) {
             // No reply, or a reply that could not be read
+            log.warn("Search request failed: {}", e.getMessage(), e);
             if(isTimeout(e)) {
                 return ToolResult.error("The search took too long to respond.", "TIMEOUT");
             }
@@ -86,6 +101,8 @@ public class WebSearch {
         if(response.results().isEmpty()) {
             return ToolResult.error("No results found. Try a different query.", "NO_RESULTS");
         }
+
+        log.info("Search returned {} results", response.results().size());
 
         // 4. Turn the results into text for the model
         return ToolResult.ok(format(response));

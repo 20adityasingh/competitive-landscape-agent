@@ -1,6 +1,7 @@
 package com.adityasingh.agent.tools;
 
 import com.adityasingh.agent.dto.ToolResult;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -15,6 +16,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
+@Slf4j
 @Component
 public class ReportWriter {
 
@@ -35,6 +37,12 @@ public class ReportWriter {
                 + "Needs the company name and the full report text."
     )
     public ToolResult saveReport(String companyName, String content) {
+        // The whole report is not logged, only its company name and length
+        String input = companyName + " (" + (content == null ? 0 : content.length()) + " characters)";
+        return ToolLogger.run("reportWriter", input, () -> doSaveReport(companyName, content));
+    }
+
+    private ToolResult doSaveReport(String companyName, String content) {
         // 1. Check the input
         if(companyName == null || companyName.isBlank()) {
             return ToolResult.error("Company name cannot be empty.", "INVALID_INPUT");
@@ -72,6 +80,7 @@ public class ReportWriter {
             return ToolResult.error("Too many reports with the same name. Try again in a minute.", "WRITE_FAILED");
 
         } catch (IOException e) {
+            log.error("Could not save the report: {}", e.getMessage(), e);
             return ToolResult.error("Could not save the report: " + e.getMessage(), "WRITE_FAILED");
         }
     }
