@@ -82,6 +82,10 @@ public class RunLimit {
         return modelCalls < goalLimit && stepModelCalls < MAX_MODEL_CALLS_PER_STEP;
     }
 
+    public int modelCallsUsed() {
+        return modelCalls;
+    }
+
     public boolean hasFailed(String url) {
         return failedUrls.contains(url);
     }

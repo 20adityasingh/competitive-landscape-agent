@@ -25,6 +25,7 @@ public class WebPageFetch {
 
     private static final int MAX_REDIRECTS = 3;
     private final RunLimit runLimit;
+    private final ToolLogger toolLogger;
 
 
     @Tool(
@@ -32,7 +33,7 @@ public class WebPageFetch {
         description = "Reads the text of a public web page from an http or https URL. Long pages are shortened."
     )
     public ToolResult fetchWebPage(String url) {
-        return ToolLogger.run("webPageFetch", url, () -> fetchUnlessFailedBefore(url));
+        return toolLogger.run("webPageFetch", url,() -> fetchUnlessFailedBefore(url));
     }
 
     // A URL that failed is not requested again for the same goal

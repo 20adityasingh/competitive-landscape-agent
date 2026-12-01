@@ -1,6 +1,7 @@
 package com.adityasingh.agent.tools;
 
 import com.adityasingh.agent.dto.ToolResult;
+import com.adityasingh.agent.trace.RunTrace;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.beans.factory.annotation.Value;
@@ -27,8 +28,14 @@ public class ReportWriter {
 
     private final Path outputDirectory;
 
-    public ReportWriter(@Value("${report.output-dir}") String outputDirectory) {
+    private final ToolLogger toolLogger;
+    private final RunTrace runTrace;
+
+    public ReportWriter(@Value("${report.output-dir}") String outputDirectory,
+                        ToolLogger toolLogger, RunTrace runTrace) {
         this.outputDirectory = Path.of(outputDirectory);
+        this.toolLogger = toolLogger;
+        this.runTrace = runTrace;
     }
 
     @Tool(
@@ -39,10 +46,11 @@ public class ReportWriter {
     public ToolResult saveReport(String companyName, String content) {
         // The whole report is not logged, only its company name and length
         String input = companyName + " (" + (content == null ? 0 : content.length()) + " characters)";
-        return ToolLogger.run("reportWriter", input, () -> doSaveReport(companyName, content));
+        return toolLogger.run("reportWriter", input, () -> save(companyName, content));
     }
 
-    private ToolResult doSaveReport(String companyName, String content) {
+    // Also used by the application when the model could not save a report
+    public ToolResult save(String companyName, String content) {
         // 1. Check the input
         if(companyName == null || companyName.isBlank()) {
             return ToolResult.error("Company name cannot be empty.", "INVALID_INPUT");
@@ -72,6 +80,7 @@ public class ReportWriter {
                 Path file = outputDirectory.resolve(baseName + suffix + ".md");
                 try {
                     Files.writeString(file, content, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
+                    runTrace.reportSaved(file);
                     return ToolResult.ok("Report saved to: " + file.toString().replace('\\', '/'));
                 } catch (FileAlreadyExistsException e) {
                     // This name is taken, so try the next number

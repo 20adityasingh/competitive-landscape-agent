@@ -4,6 +4,7 @@ import com.adityasingh.agent.dto.SearchResponse;
 import com.adityasingh.agent.dto.SearchResult;
 import com.adityasingh.agent.dto.ToolResult;
 import com.adityasingh.agent.limiter.RunLimit;
+import com.adityasingh.agent.trace.RunTrace;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.beans.factory.annotation.Value;
@@ -30,12 +31,23 @@ public class WebSearch {
     private final String url;
     private final RestClient restClient;
     private final RunLimit runLimit;
+    private final long retryDelayMillis;
+    private final ToolLogger toolLogger;
+    private final RunTrace runTrace;
+    private final FailureInjector failureInjector;
 
     public WebSearch(@Value("${tavily.api-key}") String apiKey,
-                     @Value("${tavily.url}") String url, RunLimit runLimit) {
+                     @Value("${tavily.url}") String url,
+                     @Value("${tavily.retry-delay-ms:2000}") long retryDelayMillis,
+                     RunLimit runLimit, ToolLogger toolLogger, RunTrace runTrace,
+                     FailureInjector failureInjector) {
         this.apiKey = apiKey;
         this.url = url;
         this.runLimit = runLimit;
+        this.retryDelayMillis = retryDelayMillis;
+        this.toolLogger = toolLogger;
+        this.runTrace = runTrace;
+        this.failureInjector = failureInjector;
 
         // Without timeouts, a slow server could keep the agent waiting for a very long time
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
@@ -49,7 +61,7 @@ public class WebSearch {
         description = "Searches the web and returns up to 5 results, each with a title, URL and short snippet."
     )
     public ToolResult search(String query) {
-        return ToolLogger.run("webSearch", query, () -> doSearch(query));
+        return toolLogger.run("webSearch", query, () -> doSearch(query));
     }
 
     private ToolResult doSearch(String query) {
@@ -69,7 +81,45 @@ public class WebSearch {
         }
 
 
-        // 2. Call Tavily
+        // 2. Search. A timeout or rate limit is retried once after a pause (backoff)
+        ToolResult result = callTavily(query);
+        if(!isTemporary(result)) {
+            return result;
+        }
+
+        log.warn("Search failed with {}. Retrying once after {} ms", result.error(), retryDelayMillis);
+        String firstError = result.error();
+        pause();
+        result = callTavily(query);
+        runTrace.addEvent("webSearch failed with " + firstError + "; the application waited "
+                + retryDelayMillis + " ms and retried once: " + (result.success() ? "succeeded" : "failed with " + result.error()));
+
+        if("TIMEOUT".equals(result.error())) {
+            return ToolResult.error("The search timed out twice. Try a differently worded query.", "TIMEOUT");
+        }
+        return result;
+    }
+
+    private boolean isTemporary(ToolResult result) {
+        return "TIMEOUT".equals(result.error()) || "RATE_LIMITED".equals(result.error());
+    }
+
+    private void pause() {
+        try {
+            Thread.sleep(retryDelayMillis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    // One request to the search service
+    private ToolResult callTavily(String query) {
+        if(failureInjector.nextSearchShouldTimeOut()) {
+            log.warn("SIMULATED search timeout (failure injection is on)");
+            runTrace.addEvent("SIMULATED search timeout (deliberately injected failure)");
+            return ToolResult.error("The search took too long to respond.", "TIMEOUT");
+        }
+
         SearchResponse response;
         try {
             response = restClient.post()

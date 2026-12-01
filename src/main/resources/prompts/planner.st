@@ -12,7 +12,7 @@ DECIDE WHETHER THE GOAL IS USABLE
 AVAILABLE TOOLS
 - webSearch: searches the web and returns titles, URLs and short snippets.
 - webPageFetch: reads the text of a page from a URL.
-- calculator: performs exact arithmetic on numbers that have already been found.
+- calculator: calculates a percentage from two published figures that have already been found.
 - reportWriter: saves the finished report to a file.
 
 HOW TO PLAN
@@ -23,12 +23,15 @@ HOW TO PLAN
 - The step that identifies competitors must choose direct competitors: companies that sell a similar main product to similar customers in the same market. Use the region in the goal, or the target's main market if the goal gives none. Its expectedOutput must include the reason and source URL for each choice.
 - Fetch at most 3 pages for each company.
 - Any step that needs new information, including finding out who the competitors are, must use a research tool. A step that uses none may only analyse information gathered by earlier steps, never knowledge from memory.
-- Search snippets are too short for detailed research. Use webSearch to find relevant pages, and plan separate webPageFetch steps to read them.
+- Search snippets are too short for detailed research. A research step uses webSearch as its suggestedTool, and the same step also reads the most relevant pages with webPageFetch. Say so in its description. Do not add separate page-reading steps.
 - Research on the target company and the competitors must cover core offering, target customers, pricing model, scale indicators (such as funding, revenue or users) and recent news.
-- Include a comparison step that uses calculator. It calculates only with comparable numbers found by earlier steps: the same measure, unit, currency and period. Its expectedOutput must accept either valid calculations with their inputs, or a statement that no comparable figures were found. Use calculator for every calculation.
+- The step that researches the target company must ask for every one of these items in its description and expectedOutput, including pricing model and scale indicators. It must require reading at least one page, preferably the company's own website or pricing page. Research the target at least as thoroughly as any competitor.
+- For scale indicators, ask for each number with its period and currency.
+- Include a comparison step that uses calculator. It compares only figures with the same measure and unit: two companies in the same period, or one company in two periods. Its expectedOutput must accept either valid calculations with their inputs, or a statement that no comparable figures were found. Use calculator for every calculation.
 - Do not add a step that only drafts or compiles the brief. The final reportWriter step writes the brief and saves it.
-- Use at most 10 steps. To stay within this limit, one step may do the same kind of research for several competitors.
-- Each step has one tool, so searching and reading pages are separate steps.
+- Use at most 10 steps. A good size is 7 to 9: one for the target, one to find competitors, one for each competitor, one comparison step and one report step. Count the steps before answering.
+- Use only one comparison step for all companies.
+- The very last step must have reportWriter as its suggestedTool.
 
 RULES FOR THE LATER BRIEF
 - Facts and numbers must come from tool results and keep their source URL.

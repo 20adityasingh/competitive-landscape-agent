@@ -9,6 +9,7 @@ import com.adityasingh.agent.tools.Calculator;
 import com.adityasingh.agent.tools.ReportWriter;
 import com.adityasingh.agent.tools.WebPageFetch;
 import com.adityasingh.agent.tools.WebSearch;
+import com.adityasingh.agent.trace.RunTrace;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
 import lombok.experimental.NonFinal;
@@ -42,6 +43,7 @@ public class Executor {
     ReportWriter reportWriter;
 
     RunLimit runLimit;
+    RunTrace runTrace;
 
     private String buildMessage(PlanStep step, AgentState state){
         if(step == null) {
@@ -86,12 +88,17 @@ public class Executor {
             return new StepResult(false, "", List.of(), e.getMessage());
         }
 
+        // Only the report step can save files, so text from a web page cannot make a research step write one
+        Object[] tools = isReportStep(step)
+                ? new Object[]{calculator, webSearch, webPageFetch, reportWriter}
+                : new Object[]{calculator, webSearch, webPageFetch};
+
         StepResult result = null;
         try {
             result = chatClient.prompt()
                     .system(resource)
                     .user(message)
-                    .tools(calculator, webSearch, webPageFetch, reportWriter)
+                    .tools(tools)
                     .call()
                     .entity(StepResult.class);
             if(result == null || result.success() == null) {
@@ -109,12 +116,15 @@ public class Executor {
         StepResult result = null;
 
         while (retryCount < maxRetries) {
+            runTrace.startAttempt();
             try {
                 result = executeStep(step, state);
             } catch (RuntimeException e) {
                 log.error("Model call failed in step {}: {}", step.id(), e.getMessage(), e);
                 result = new StepResult(false, "", List.of(), "Model call failed: " + e.getMessage());
             }
+
+            result = checkClaim(step, result);
 
             if (Boolean.TRUE.equals(result.success())) {
                 state.addResult(step.id(), result); // Store the successful result
@@ -124,6 +134,7 @@ public class Executor {
             result = keepEarlierFindings(state.getResults().get(step.id()), result);
             state.addResult(step.id(), result); // Store the failed result for context in the next attempt
             log.warn("Step {} attempt {} of {} failed: {}", step.id(), retryCount, maxRetries, result.problem());
+            runTrace.addEvent("Attempt " + retryCount + " failed: " + result.problem());
 
             // Retrying cannot help if the model may not be called again
             if (!runLimit.hasModelCalls()) {
@@ -133,6 +144,32 @@ public class Executor {
         }
 
         return new StepResult(false, "", List.of(), "Failed to execute step after " + retryCount + " attempts. Last error: " + (result != null ? result.problem() : "Unknown error"));
+    }
+
+    // The model's "success" is not trusted by itself. It is checked against what the tools really did
+    private StepResult checkClaim(PlanStep step, StepResult result) {
+        if (!Boolean.TRUE.equals(result.success())) {
+            return result;
+        }
+
+        String problem = null;
+        if (isReportStep(step) && runTrace.reportFile() == null) {
+            problem = "No report file was saved. Writing the brief in your reply does not save it. "
+                    + "Call reportWriter with the full brief in Markdown.";
+        } else if (isResearchStep(step) && !runTrace.hasSuccessfulResearch(step.id())) {
+            problem = "No webSearch or webPageFetch call succeeded in this step, so its findings have no evidence. "
+                    + "Call a research tool.";
+        }
+
+        if (problem == null) {
+            return result;
+        }
+        log.warn("Step {} claimed success, but the check rejected it: {}", step.id(), problem);
+        return new StepResult(false, result.findings(), result.sources(), problem);
+    }
+
+    private boolean isResearchStep(PlanStep step) {
+        return "webSearch".equals(step.suggestedTool()) || "webPageFetch".equals(step.suggestedTool());
     }
 
     // A failed retry with no findings must not erase what an earlier attempt found
@@ -154,7 +191,8 @@ public class Executor {
                     step.id(), plan.steps().size(), step.suggestedTool(), step.description());
 
             // Resets the per-step limits. The report step may also use the reserved model requests
-            runLimit.startStep("reportWriter".equals(step.suggestedTool()));
+            runLimit.startStep(isReportStep(step));
+            runTrace.startStep(step.id());
 
             StepResult result = executeWithRetry(step, state, 3);
 
@@ -175,6 +213,10 @@ public class Executor {
         }
 
         return state;
+    }
+
+    private boolean isReportStep(PlanStep step) {
+        return step != null && "reportWriter".equals(step.suggestedTool());
     }
 
 }

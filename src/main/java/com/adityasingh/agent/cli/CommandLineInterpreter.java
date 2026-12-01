@@ -7,6 +7,9 @@ import com.adityasingh.agent.limiter.RunLimit;
 import com.adityasingh.agent.service.AgentState;
 import com.adityasingh.agent.service.Executor;
 import com.adityasingh.agent.service.Planner;
+import com.adityasingh.agent.service.Reporter;
+import com.adityasingh.agent.tools.FailureInjector;
+import com.adityasingh.agent.trace.RunTrace;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
@@ -14,6 +17,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.Scanner;
 
@@ -28,10 +35,17 @@ public class CommandLineInterpreter implements CommandLineRunner {
     Planner planner;
     Executor executor;
     RunLimit runLimit;
+    RunTrace runTrace;
+    FailureInjector failureInjector;
+    Reporter reporter;
 
     @Override
     public void run(String... args) throws Exception {
         System.out.println("Welcome to the Competitive-Landscape Brief Agent.");
+        if (failureInjector.isEnabled()) {
+            System.out.println("FAILURE INJECTION IS ON: for each goal, the first search and its automatic "
+                    + "retry get a SIMULATED timeout.");
+        }
 
         // Not closed on purpose: closing the Scanner would also close System.in
         Scanner scanner = new Scanner(System.in);
@@ -78,7 +92,10 @@ public class CommandLineInterpreter implements CommandLineRunner {
     private void runGoal(String goal) {
         System.out.println();
         System.out.println("Creating a plan...");
+        // Nothing from an earlier goal is carried over
         runLimit.reset();
+        runTrace.reset();
+        failureInjector.reset();
         log.info("Goal received: {}", goal);
 
         Plan plan = planner.generatePlan(goal);
@@ -102,6 +119,23 @@ public class CommandLineInterpreter implements CommandLineRunner {
         log.info("Goal finished: {} of {} steps succeeded", succeeded, plan.steps().size());
 
         printResults(state);
+        printReport(reporter.finishReport(plan, state));
+    }
+
+    // The report is shown in the terminal as well as saved to a file
+    private void printReport(Path file) {
+        if (file == null) {
+            System.out.println("No report could be saved. See the log for details.");
+            return;
+        }
+        try {
+            System.out.println(Files.readString(file, StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            log.error("Could not read the report {}: {}", file, e.getMessage(), e);
+        }
+        System.out.println("=".repeat(LINE_WIDTH));
+        System.out.println("Report saved to: " + file.toString().replace('\\', '/'));
+        System.out.println();
     }
 
     private void printResults(AgentState state) {
@@ -117,9 +151,7 @@ public class CommandLineInterpreter implements CommandLineRunner {
             System.out.println();
             System.out.println("Step " + entry.getKey() + "  [" + status + "]");
 
-            if (result.findings() != null && !result.findings().isBlank()) {
-                printWrapped("  Findings: ", result.findings());
-            }
+            // The findings are already in the log lines above
             if (result.problem() != null && !result.problem().isBlank()) {
                 printWrapped("  Problem : ", result.problem());
             }

@@ -28,3 +28,7 @@ tavily:
 
 report:
   output-dir: output
+
+agent:
+  # Deliberate, SIMULATED failure to demonstrate recovery. Start with --agent.inject-search-timeout=true
+  inject-search-timeout: false
