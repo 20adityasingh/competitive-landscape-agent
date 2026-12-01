@@ -2,6 +2,7 @@ package com.adityasingh.agent.cli;
 
 import com.adityasingh.agent.dto.Plan;
 import com.adityasingh.agent.dto.PlanStep;
+import com.adityasingh.agent.service.Executor;
 import com.adityasingh.agent.service.Planner;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +22,7 @@ public class CommandLineInterpreter implements CommandLineRunner {
     static int LINE_WIDTH = 90;
 
     Planner planner;
+    Executor executor;
 
     @Override
     public void run(String... args) throws Exception {
@@ -81,6 +83,7 @@ public class CommandLineInterpreter implements CommandLineRunner {
         }
 
         printPlan(plan);
+
     }
 
     private void printPlan(Plan plan) {
